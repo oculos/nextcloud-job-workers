@@ -5,11 +5,13 @@
 #   <instance> is "<pool>" or "<pool>-<n>", e.g. "general-1" or "taskprocessing-2".
 #   The pool's settings are read from $NEXTCLOUD_JOB_WORKERS_CONF/<pool>.conf
 #   (default /etc/nextcloud-job-workers), after defaults.conf.
+#   Extra arguments are passed to the worker, e.g. --once --verbose for a test.
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 set -euo pipefail
 
-instance=${1:?usage: nextcloud-job-worker <pool>[-<n>]}
+instance=${1:?usage: nextcloud-job-worker <pool>[-<n>] [worker options]}
+shift
 pool=$instance
 if [[ $instance =~ ^(.+)-[0-9]+$ ]]; then
 	pool=${BASH_REMATCH[1]}
@@ -25,9 +27,14 @@ conf_dir=${NEXTCLOUD_JOB_WORKERS_CONF:-/etc/nextcloud-job-workers}
 NEXTCLOUD_DIR=/var/www/nextcloud
 PHP=/usr/bin/php
 PHP_ARGS=()
-STOP_AFTER=1h
+WORKER_PHP=/usr/local/lib/nextcloud-job-workers/worker.php
+ENGINE=worker
+STOP_AFTER=3600
 INTERVAL=1
+MIN_INTERVAL=0
+MAINTENANCE_WINDOW=no
 JOB_CLASSES=()
+EXCLUDE_CLASSES=()
 
 if [[ -r $conf_dir/defaults.conf ]]; then
 	# shellcheck source=/dev/null
@@ -40,5 +47,32 @@ fi
 # shellcheck source=/dev/null
 . "$conf_dir/$pool.conf"
 
-exec "$PHP" ${PHP_ARGS[@]+"${PHP_ARGS[@]}"} -f "$NEXTCLOUD_DIR/occ" background-job:worker \
-	--stop_after="$STOP_AFTER" --interval="$INTERVAL" ${JOB_CLASSES[@]+"${JOB_CLASSES[@]}"}
+join() {
+	local IFS=,
+	echo "$*"
+}
+
+case $ENGINE in
+worker)
+	args=(--nextcloud="$NEXTCLOUD_DIR" --stop-after="$STOP_AFTER" --interval="$INTERVAL" --min-interval="$MIN_INTERVAL")
+	if [[ ${#JOB_CLASSES[@]} -gt 0 ]]; then
+		args+=(--classes="$(join "${JOB_CLASSES[@]}")")
+	fi
+	if [[ ${#EXCLUDE_CLASSES[@]} -gt 0 ]]; then
+		args+=(--exclude="$(join "${EXCLUDE_CLASSES[@]}")")
+	fi
+	if [[ $MAINTENANCE_WINDOW == yes ]]; then
+		args+=(--maintenance-window)
+	fi
+	exec "$PHP" ${PHP_ARGS[@]+"${PHP_ARGS[@]}"} -f "$WORKER_PHP" -- "${args[@]}" "$@"
+	;;
+occ)
+	# Nextcloud's own worker: no MIN_INTERVAL, EXCLUDE_CLASSES or MAINTENANCE_WINDOW
+	exec "$PHP" ${PHP_ARGS[@]+"${PHP_ARGS[@]}"} -f "$NEXTCLOUD_DIR/occ" background-job:worker \
+		--stop_after="$STOP_AFTER" --interval="$INTERVAL" ${JOB_CLASSES[@]+"${JOB_CLASSES[@]}"}
+	;;
+*)
+	echo "nextcloud-job-worker: unknown ENGINE '$ENGINE' (worker or occ)" >&2
+	exit 2
+	;;
+esac
