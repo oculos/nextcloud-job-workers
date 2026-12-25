@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Run one Nextcloud background job worker for a pool.
+#
+# Usage: nextcloud-job-worker <instance>
+#   <instance> is "<pool>" or "<pool>-<n>", e.g. "general-1" or "taskprocessing-2".
+#   The pool's settings are read from $NEXTCLOUD_JOB_WORKERS_CONF/<pool>.conf
+#   (default /etc/nextcloud-job-workers), after defaults.conf.
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+set -euo pipefail
+
+instance=${1:?usage: nextcloud-job-worker <pool>[-<n>]}
+pool=$instance
+if [[ $instance =~ ^(.+)-[0-9]+$ ]]; then
+	pool=${BASH_REMATCH[1]}
+fi
+if [[ ! $pool =~ ^[A-Za-z0-9_.]+(-[A-Za-z0-9_.]+)*$ ]]; then
+	echo "nextcloud-job-worker: invalid pool name: $pool" >&2
+	exit 2
+fi
+
+conf_dir=${NEXTCLOUD_JOB_WORKERS_CONF:-/etc/nextcloud-job-workers}
+
+# Defaults, overridable in defaults.conf and <pool>.conf
+NEXTCLOUD_DIR=/var/www/nextcloud
+PHP=/usr/bin/php
+PHP_ARGS=()
+STOP_AFTER=1h
+INTERVAL=1
+JOB_CLASSES=()
+
+if [[ -r $conf_dir/defaults.conf ]]; then
+	# shellcheck source=/dev/null
+	. "$conf_dir/defaults.conf"
+fi
+if [[ ! -r $conf_dir/$pool.conf ]]; then
+	echo "nextcloud-job-worker: no configuration for pool '$pool': $conf_dir/$pool.conf" >&2
+	exit 2
+fi
+# shellcheck source=/dev/null
+. "$conf_dir/$pool.conf"
+
+exec "$PHP" ${PHP_ARGS[@]+"${PHP_ARGS[@]}"} -f "$NEXTCLOUD_DIR/occ" background-job:worker \
+	--stop_after="$STOP_AFTER" --interval="$INTERVAL" ${JOB_CLASSES[@]+"${JOB_CLASSES[@]}"}

@@ -1,0 +1,6 @@
+[Unit]
+Description=Nextcloud background job workers
+Documentation=https://github.com/oculos/nextcloud-job-workers
+
+[Install]
+WantedBy=multi-user.target

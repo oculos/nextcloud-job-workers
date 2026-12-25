@@ -1,0 +1,27 @@
+[Unit]
+Description=Nextcloud background job worker %i
+Documentation=https://github.com/oculos/nextcloud-job-workers
+After=network-online.target mysql.service mariadb.service postgresql.service redis-server.service php8.3-fpm.service
+Wants=network-online.target
+PartOf=nextcloud-job-workers.target
+# Keep retrying, e.g. while Nextcloud is in maintenance mode
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+ExecStart=/usr/local/bin/nextcloud-job-worker %i
+# The worker exits after STOP_AFTER (fresh PHP process, picks up app updates)
+Restart=always
+RestartSec=10
+# On stop, the worker finishes its current job first; give long jobs time
+TimeoutStopSec=10min
+KillMode=mixed
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=nextcloud-job-workers.target
